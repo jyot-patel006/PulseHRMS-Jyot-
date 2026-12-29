@@ -21,7 +21,7 @@ PulseHR is a human resource management system for companies with several departm
 8. [REST API](#rest-api)
 9. [Security](#security)
 10. [Testing](#testing)
-11. [Deployment (Neon + Vercel)](#deployment-neon--vercel)
+11. [Deployment (Supabase + Vercel)](#deployment-supabase--vercel)
 12. [Demo accounts](#demo-accounts)
 13. [Known limitations](#known-limitations)
 14. [Documentation](#documentation)
@@ -46,11 +46,11 @@ PulseHR is a human resource management system for companies with several departm
 | Framework | Next.js 15.5.31 (App Router, Route Handlers), React 19.1.0, TypeScript 5.9.3 |
 | UI | Tailwind CSS 4.3.5, shadcn/ui (radix-nova preset, Radix UI 1.10.1), Lucide React 1.96, Recharts 3.11.3, Sonner 2.0.8 |
 | Forms & validation | React Hook Form 7.94, Zod 4.6.7 (shared by client forms and server APIs) |
-| Data | PostgreSQL (tested on 18; Neon in production), Prisma ORM 6.19.3 |
+| Data | PostgreSQL (tested on 18 locally; Supabase in production), Prisma ORM 6.19.3 |
 | Auth | Own database-backed session authentication: opaque random token in an HTTP-only cookie, HMAC-SHA256 hash stored server-side; bcryptjs 3.0.3 (cost 12) |
 | Dates | date-fns-tz 3.2.0 (one configurable business timezone) |
 | Testing | Vitest 3.2.7 (unit + integration against a real PostgreSQL database), API smoke-test script |
-| Hosting | Vercel (app + API) and Neon (PostgreSQL) |
+| Hosting | Vercel (app + API) and Supabase (PostgreSQL) |
 
 **Why not Auth.js?** The brief allows "Auth.js or an equivalent secure session-based implementation". The app only needs credential logins, so a small server-side session store (`auth_sessions` table) was simpler. It allows instant revocation when a user is deactivated and avoids a beta dependency (Auth.js v5 is still in beta).
 
@@ -110,8 +110,8 @@ With npm 11+, dependency install scripts must be approved. They are listed under
 
 | Variable | Local | Vercel | Description |
 |---|---|---|---|
-| `DATABASE_URL` | required | required | Runtime connection. Neon: **pooled** URL with `sslmode=require`. |
-| `DIRECT_URL` | required (same as above) | required | Direct (non-pooled) URL for `prisma migrate`. |
+| `DATABASE_URL` | required | required | Runtime connection. Supabase: **transaction pooler** URL (port 6543) with `?pgbouncer=true`. |
+| `DIRECT_URL` | required (same as above) | required | URL for `prisma migrate`. Supabase: **session pooler** URL (port 5432). |
 | `AUTH_SECRET` | required | required | ≥ 32 random chars; HMAC key for session tokens. |
 | `APP_TIMEZONE` | optional (default `Asia/Kolkata`) | recommended | Business timezone for attendance dates and display. Baked in at build time for the client too, so redeploy after changing it. |
 | `APP_URL` | optional | optional | Public base URL (informational). |
@@ -205,21 +205,40 @@ End-to-end API smoke test against any running instance (22 checks, all passing l
 BASE_URL=http://localhost:3000 node scripts/smoke-test.mjs
 ```
 
-## Deployment (Neon + Vercel)
+## Deployment (Supabase + Vercel)
 
-1. **GitHub:** push this repository (no `.env` files; they are git-ignored).
-2. **Neon:** create a project and database. Copy the **pooled** connection string (`…-pooler…/neondb?sslmode=require`) and the **direct** one.
-3. **Migrate and seed** from your machine against Neon:
-   ```bash
-   DATABASE_URL="<pooled>" DIRECT_URL="<direct>" npx prisma migrate deploy
-   DATABASE_URL="<pooled>" DIRECT_URL="<direct>" AUTH_SECRET="<secret>" npm run db:seed
+### 1. Supabase database
+
+1. Create a project at [supabase.com](https://supabase.com). Choose a region near your users (for example *Mumbai* for `Asia/Kolkata`) and save the database password.
+2. Open **Connect** (top bar of the project dashboard) and copy two connection strings:
+   - **Transaction pooler**, port **6543**, used as `DATABASE_URL`. Append `?pgbouncer=true` (Prisma must not use prepared statements through the pooler). On Vercel also append `&connection_limit=1`.
+   - **Session pooler**, port **5432**, used as `DIRECT_URL` for migrations. The *direct* host `db.<ref>.supabase.co` is IPv6-only on the free plan, so use the session pooler unless your network has IPv6.
+   ```dotenv
+   DATABASE_URL="postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:6543/postgres?pgbouncer=true"
+   DIRECT_URL="postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres"
    ```
-   (PowerShell: set `$env:DATABASE_URL=…` etc. first.)
-4. **Vercel:** *Add New → Project → Import* the GitHub repository. The framework preset (Next.js) is detected automatically; the build command `npm run build` runs `prisma generate`. Under **Environment Variables** add `DATABASE_URL`, `DIRECT_URL`, `AUTH_SECRET` and `APP_TIMEZONE`, then deploy.
-   CLI alternative: `npx vercel link`, then `npx vercel env add …`, then `npx vercel --prod`.
-5. **Verify:** `BASE_URL=https://<your-app>.vercel.app node scripts/smoke-test.mjs`, then sign in as each demo role. Punch IN/OUT, regularize an incomplete day as the manager, and generate and lock last month as HR. Confirm that locked attendance can't be modified (the smoke test checks for HTTP 423).
+   URL-encode special characters in the password (`@` → `%40`, `#` → `%23`, `/` → `%2F`, `:` → `%3A`).
+3. Put both URLs in `.env` (plus `AUTH_SECRET`), then create the schema and the demo data:
+   ```bash
+   npx prisma migrate deploy   # tables, constraints, payroll-lock triggers, RLS
+   npm run db:seed             # demo org + ~3 months of attendance
+   ```
+4. In Supabase **Table Editor**, 8 tables should appear, each marked *RLS enabled*.
 
-Live URL: **not deployed yet** (see the completion report). Deployment needs the repository owner's Vercel and Neon accounts.
+**Why RLS is enabled.** Supabase exposes every table in `public` through its Data API (PostgREST) to the `anon` and `authenticated` roles. PulseHR never uses that API: all access goes through the Next.js server and Prisma, which connects as the table owner. Migration `20261229130000_enable_rls` enables RLS with **no policies**, so the API roles see zero rows while the owner role Prisma uses is unaffected. Do not add policies unless you deliberately want API access.
+
+Notes:
+- Supabase Auth, Storage and the API keys (`anon`, `service_role`) are **not used**. PulseHR has its own session authentication; only the Postgres connection strings are needed.
+- Automated tests always use a local database (`.env.test`). The global setup refuses any URL without `test` in it, and the tests `TRUNCATE` tables, so never point `.env.test` at Supabase.
+
+### 2. Vercel
+
+1. *Add New → Project → Import* the GitHub repository. The framework preset (Next.js) is detected automatically; the build command `npm run build` runs `prisma generate`.
+2. Under **Environment Variables** add `DATABASE_URL` (transaction pooler with `?pgbouncer=true&connection_limit=1`), `DIRECT_URL` (session pooler), `AUTH_SECRET` and `APP_TIMEZONE`, then deploy.
+   CLI alternative: `npx vercel link`, then `npx vercel env add …`, then `npx vercel --prod`.
+3. **Verify:** `BASE_URL=https://<your-app>.vercel.app node scripts/smoke-test.mjs`, then sign in as each demo role. Punch IN/OUT, regularize an incomplete day as the manager, and generate and lock last month as HR. Confirm that locked attendance can't be modified (the smoke test checks for HTTP 423).
+
+Live URL: **not deployed yet** (see the completion report). Deployment needs the repository owner's Vercel account.
 
 ## Demo accounts
 
