@@ -41,7 +41,7 @@ Everything listed below was run during development. "Verified" means it was exec
 ## What was not verified
 
 - **Visual and interactive UI testing in a browser.** The browser automation could not reach the local server (connection refused), so layout, responsiveness and client-side interactions were not checked visually. The Regularize dialog, Payroll Lock dialog, forms and charts compiled, built and rendered on the server, and their APIs were tested, but a human should review the UI on desktop and mobile.
-- **Live deployment.** Vercel and Neon deployment needs the repository owner's accounts, so it was not carried out. The configuration and step-by-step instructions are in the README.
+- **Live deployment (partly verified).** The project owner deployed the app to Vercel (https://pulse-hrms-jyot-sepia.vercel.app) using their own accounts. The AI assistant migrated and seeded the Supabase database with the owner's connection details, then checked the live site with read-only requests only: the health endpoint, login for all three demo roles, the role dashboards, department scoping, a 403 for cross-role API access, and the production cookie flags. Write flows on the live site (punching, regularization, payroll lock) were not exercised there, to keep the demo data intact; they were tested locally and in the automated tests.
 - **Load and performance testing** was not done.
 
 ## Responsibility

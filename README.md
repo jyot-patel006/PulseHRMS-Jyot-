@@ -6,7 +6,9 @@ PulseHR is a human resource management system for companies with several departm
 - **Managers** monitor their department, detect missing punches and regularize (correct) attendance. Every correction is fully audited.
 - **HR administrators** manage people and departments, generate monthly attendance summaries and **lock payroll periods**. A locked period is permanent: nobody can change it through the application, and a database trigger blocks writes from any other path too.
 
-> Demo password for every seeded account: `PulseHR@123`. See [Demo accounts](#demo-accounts).
+> **Live demo:** https://pulse-hrms-jyot-sepia.vercel.app · **Repository:** https://github.com/jyot-patel006/PulseHRMS-Jyot-
+>
+> Demo password for every seeded account: `PulseHR@123` (`hr@pulsehr.demo`, `manager@pulsehr.demo`, `employee@pulsehr.demo`). See [Demo accounts](#demo-accounts).
 
 ---
 
@@ -238,7 +240,7 @@ Notes:
    CLI alternative: `npx vercel link`, then `npx vercel env add …`, then `npx vercel --prod`.
 3. **Verify:** `BASE_URL=https://<your-app>.vercel.app node scripts/smoke-test.mjs`, then sign in as each demo role. Punch IN/OUT, regularize an incomplete day as the manager, and generate and lock last month as HR. Confirm that locked attendance can't be modified (the smoke test checks for HTTP 423).
 
-Live URL: **not deployed yet** (see the completion report). Deployment needs the repository owner's Vercel account.
+Live URL: **https://pulse-hrms-jyot-sepia.vercel.app** (Vercel + Supabase PostgreSQL, region eu-west-1). Checked on 2026-12-29: health endpoint reports the database connected; all three demo accounts sign in and land on their dashboards; the manager sees only Engineering; an employee gets 403 from HR APIs; the session cookie is `Secure; HttpOnly; SameSite=lax`.
 
 ## Demo accounts
 
